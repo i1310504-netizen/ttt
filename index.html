@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<title>🎄 聖誕射擊遊戲（散彈升級版）</title>
+
+<style>
+html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    overflow: hidden;
+    background: linear-gradient(#0a2a66, #0f4fa8);
+    font-family: Arial;
+}
+
+#hud {
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    color: white;
+    font-size: 18px;
+    z-index: 10;
+}
+
+#gameArea {
+    position: relative;
+    width: 100%;
+    height: 100%;
+}
+
+#player {
+    position: fixed;
+    bottom: 10px;
+    font-size: 42px;
+    pointer-events: none;
+}
+
+.bullet {
+    position: absolute;
+    font-size: 22px;
+    pointer-events: none;
+}
+
+.enemy {
+    position: absolute;
+    font-size: 36px;
+    user-select: none;
+}
+
+.boss {
+    position: absolute;
+    font-size: 72px;
+}
+
+.snow {
+    position: fixed;
+    top: -10px;
+    color: white;
+    pointer-events: none;
+}
+</style>
+</head>
+
+<body>
+
+<div id="hud">
+分數：<span id="score">0</span>
+<span id="bossHp"></span>
+</div>
+
+<div id="gameArea"></div>
+<div id="player">🎅</div>
+
+<script>
+/* ===== 遊戲設定 ===== */
+const PLAYER_HALF = 20;
+const BULLET_SPEED = 12;
+const ENEMY_SPEED = 3;
+const MAX_BULLETS = 18;
+
+/* 射擊升級 */
+const BASE_SHOOT_DELAY = 280;
+const MIN_SHOOT_DELAY = 70;
+const LEVEL_SCORE = 20;
+
+/* ===== DOM ===== */
+const gameArea = document.getElementById("gameArea");
+const player = document.getElementById("player");
+const scoreText = document.getElementById("score");
+const bossHpText = document.getElementById("bossHp");
+
+/* ===== 狀態 ===== */
+let score = 0;
+let enemies = [];
+let bullets = 0;
+let boss = null;
+let bossHP = 0;
+let nextBossScore = 20;
+
+/* ===== 工具 ===== */
+function hit(a, b) {
+    return a.left < b.right && a.right > b.left &&
+           a.top < b.bottom && a.bottom > b.top;
+}
+
+function getShootDelay() {
+    const level = Math.floor(score / LEVEL_SCORE);
+    return Math.max(
+        MIN_SHOOT_DELAY,
+        BASE_SHOOT_DELAY - level * 35
+    );
+}
+
+/* ===== 玩家控制 ===== */
+let mouseX = 0;
+
+window.addEventListener("mousemove", e => {
+    mouseX = e.clientX;
+    let x = e.clientX - PLAYER_HALF;
+    x = Math.max(0, Math.min(window.innerWidth - 40, x));
+    player.style.left = x + "px";
+});
+
+/* ===== 連射控制（核心）===== */
+let shootTimer = null;
+let lastShotTime = 0;
+
+window.addEventListener("mousedown", () => {
+    if (shootTimer) return;
+    shootTimer = setInterval(autoFire, 16);
+});
+
+window.addEventListener("mouseup", stopShoot);
+window.addEventListener("mouseleave", stopShoot);
+
+function stopShoot() {
+    clearInterval(shootTimer);
+    shootTimer = null;
+}
+
+function autoFire() {
+    const now = Date.now();
+    if (now - lastShotTime >= getShootDelay()) {
+        if (bullets < MAX_BULLETS) {
+            shoot(mouseX);
+            lastShotTime = now;
+        }
+    }
+}
+
+/* ===== 🔫 散彈射擊 ===== */
+function shoot(x) {
+    const angles = [-0.25, 0, 0.25];
+    angles.forEach(a => createBullet(x, a));
+}
+
+function createBullet(x, angle) {
+    if (bullets >= MAX_BULLETS) return;
+    bullets++;
+
+    const bullet = document.createElement("div");
+    bullet.className = "bullet";
+    bullet.innerText = "❄";
+    gameArea.appendChild(bullet);
+
+    let bx = x;
+    let by = window.innerHeight - 70;
+    const dx = angle * 8;
+
+    const move = setInterval(() => {
+        by -= BULLET_SPEED;
+        bx += dx;
+        bullet.style.top = by + "px";
+        bullet.style.left = bx + "px";
+
+        const b = bullet.getBoundingClientRect();
+
+        /* Boss */
+        if (boss && hit(b, boss.getBoundingClientRect())) {
+            bossHP--;
+            bossHpText.innerText = ` ｜ 👹 HP:${bossHP}`;
+            remove();
+            if (bossHP <= 0) {
+                score += 15;
+                scoreText.innerText = score;
+                boss.remove();
+                boss = null;
+                bossHpText.innerText = "";
+            }
+            return;
+        }
+
+        /* 一般敵人 */
+        for (let i = enemies.length - 1; i >= 0; i--) {
+            const obj = enemies[i];
+            if (hit(b, obj.el.getBoundingClientRect())) {
+                score += obj.type === "gift" ? 1 : -2;
+                scoreText.innerText = score;
+                clearInterval(obj.timer);
+                obj.el.remove();
+                enemies.splice(i, 1);
+                remove();
+                return;
+            }
+        }
+
+        if (by < -20 || bx < -20 || bx > window.innerWidth + 20) {
+            remove();
+        }
+    }, 16);
+
+    function remove() {
+        clearInterval(move);
+        bullet.remove();
+        bullets--;
+    }
+}
+
+/* ===== 敵人 ===== */
+function spawnEnemy() {
+    if (boss) return;
+
+    const enemy = document.createElement("div");
+    const isGift = Math.random() > 0.3;
+    enemy.className = "enemy";
+    enemy.innerText = isGift ? "🎁" : "💣";
+    enemy.style.left = Math.random() * (window.innerWidth - 40) + "px";
+    enemy.style.top = "-40px";
+    gameArea.appendChild(enemy);
+
+    let y = -40;
+    const fall = setInterval(() => {
+        y += ENEMY_SPEED;
+        enemy.style.top = y + "px";
+        if (y > window.innerHeight) {
+            clearInterval(fall);
+            enemy.remove();
+        }
+    }, 20);
+
+    enemies.push({ el: enemy, timer: fall, type: isGift ? "gift" : "bomb" });
+}
+
+/* ===== Boss ===== */
+function spawnBoss() {
+    boss = document.createElement("div");
+    boss.className = "boss";
+    boss.innerText = "👹";
+    bossHP = 18;
+    bossHpText.innerText = ` ｜ 👹 HP:${bossHP}`;
+    boss.style.left = (window.innerWidth / 2 - 36) + "px";
+    boss.style.top = "70px";
+    gameArea.appendChild(boss);
+}
+
+/* ===== 系統 ===== */
+setInterval(() => {
+    if (score >= nextBossScore && !boss) {
+        spawnBoss();
+        nextBossScore += 20;
+    }
+}, 500);
+
+setInterval(spawnEnemy, 700);
+
+/* ===== 雪花 ===== */
+setInterval(() => {
+    const snow = document.createElement("div");
+    snow.className = "snow";
+    snow.innerText = "❄";
+    snow.style.left = Math.random() * window.innerWidth + "px";
+    snow.style.fontSize = Math.random() * 10 + 12 + "px";
+    document.body.appendChild(snow);
+
+    let y = -10;
+    const fall = setInterval(() => {
+        y += 1.2;
+        snow.style.top = y + "px";
+        if (y > window.innerHeight) {
+            clearInterval(fall);
+            snow.remove();
+        }
+    }, 30);
+}, 180);
+</script>
+
+</body>
+</html>
